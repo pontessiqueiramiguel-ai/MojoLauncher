@@ -9,6 +9,7 @@ import java.net.*;
 import java.nio.charset.*;
 
 
+import git.artdeell.mojo.Logger;
 import git.artdeell.mojo.Tools;
 import git.artdeell.mojo.downloader.VerificationException;
 
@@ -17,6 +18,8 @@ import org.apache.commons.io.*;
 @SuppressWarnings("IOStreamConstructor")
 public class DownloadUtils {
     public static final String USER_AGENT = Tools.APP_NAME;
+    private static final int INJECTOR_PING_ATTEMPTS = 2;
+    private static final int INJECTOR_PING_TIMEOUT = 5000;
 
     public static void download(String url, OutputStream os) throws IOException {
         download(new URL(url), os);
@@ -173,23 +176,33 @@ public class DownloadUtils {
      * @return whether the ping was successful
      */
     public static boolean pingInjectorUrl(String url) {
-        try {
-            HttpURLConnection urlConnection = (HttpURLConnection) new URL("https", url, "/").openConnection();
-            urlConnection.setRequestMethod("HEAD");
-            urlConnection.setConnectTimeout(2000);
-            urlConnection.setReadTimeout(500);
-            urlConnection.setDoInput(false);
-            urlConnection.setDoOutput(false);
-            urlConnection.setRequestProperty("User-Agent", "MojoLauncher-Ping/1.0");
-            urlConnection.connect();
-            int responseCode = urlConnection.getResponseCode();
-            if(responseCode != 200) return false;
-            if(urlConnection.getHeaderField("x-authlib-injector-api-location") == null) return false;
-            return true;
-        }catch (IOException e) {
-            Log.w("DownloadUtils", "Failed to ping injector url", e);
-            return false;
+        for(int attempt = 1; attempt <= INJECTOR_PING_ATTEMPTS; attempt++) {
+            HttpURLConnection urlConnection = null;
+            try {
+                urlConnection = (HttpURLConnection) new URL("https", url, "/").openConnection();
+                urlConnection.setRequestMethod("HEAD");
+                urlConnection.setConnectTimeout(INJECTOR_PING_TIMEOUT);
+                urlConnection.setReadTimeout(INJECTOR_PING_TIMEOUT);
+                urlConnection.setDoInput(false);
+                urlConnection.setDoOutput(false);
+                urlConnection.setRequestProperty("User-Agent", "MojoLauncher-Ping/1.0");
+                urlConnection.connect();
+                int responseCode = urlConnection.getResponseCode();
+                if(responseCode < 200 || responseCode > 299) {
+                    Logger.appendToLog("Injector ping " + attempt + ": " + url + " answered HTTP " + responseCode);
+                }else if(urlConnection.getHeaderField("x-authlib-injector-api-location") == null) {
+                    Logger.appendToLog("Injector ping " + attempt + ": " + url + " sent no authlib-injector header");
+                }else {
+                    return true;
+                }
+            }catch (IOException e) {
+                Log.w("DownloadUtils", "Failed to ping injector url", e);
+                Logger.appendToLog("Injector ping " + attempt + ": " + url + " failed: " + e);
+            }finally {
+                if(urlConnection != null) urlConnection.disconnect();
+            }
         }
+        return false;
     }
 
     public interface ParseCallback<T> {
@@ -207,3 +220,4 @@ public class DownloadUtils {
     }
 }
 
+            
